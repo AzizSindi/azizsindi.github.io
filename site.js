@@ -211,7 +211,7 @@ if(hasGsap && !RM){
   }
 }
 
-/* ---------- THREE.js sea + monopile ---------- */
+/* ---------- THREE.js sea + turbine, inspection robot and autonomous vessel ---------- */
 (function(){
   var stage=q('#stage'), renderer;
   if(!stage) return;
@@ -274,6 +274,102 @@ if(hasGsap && !RM){
     pk.userData.off=k/3; scene.add(pk); packets.push(pk);
   }
 
+  // ---- Higgsfield-generated models: turbine, inspection robot, autonomous vessel ----
+  var M={turbine:null,robot:null,ship:null}, MODELS_OK=false;
+  scene.add(new THREE.HemisphereLight(0x9ec5d6,0x04101c,1.05));
+  var sun=new THREE.DirectionalLight(0xcfe9f5,.75); sun.position.set(-6,14,10); scene.add(sun);
+  var rim=new THREE.DirectionalLight(0x4fd8ff,.45); rim.position.set(12,6,-10); scene.add(rim);
+  function styleModel(root,edgeOp){
+    root.traverse(function(o){
+      if(!o.isMesh) return;
+      o.material=new THREE.MeshStandardMaterial({color:0x2a4a5e,roughness:.55,metalness:.45,emissive:0x06202f,emissiveIntensity:.6});
+      var e=new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry,38),new THREE.LineBasicMaterial({color:0x4fd8ff,transparent:true,opacity:edgeOp}));
+      o.add(e);
+    });
+  }
+  function fit(root,h,axis){
+    var b=new THREE.Box3().setFromObject(root), sz=b.getSize(new THREE.Vector3());
+    var k=h/(axis==='z'?sz.z:sz.y); root.scale.setScalar(k);
+    b=new THREE.Box3().setFromObject(root); return b;
+  }
+  // tuning constants
+  var T_X=12, T_Z=-13, T_H=12.5, T_BASE=-1.4;   // turbine
+  var R_H=1.15;                                   // robot size
+  var S_LEN=6.2, S_Z=-15, S_PERIOD=70;            // vessel
+  var turbineInfo=null, robotPivot=new THREE.Group(), ship=new THREE.Group(), ping=null;
+  scene.add(robotPivot); scene.add(ship);
+  if(THREE.GLTFLoader){
+    var gl=new THREE.GLTFLoader(), left=3;
+    function done(){ if(--left===0){ MODELS_OK=true; } }
+    gl.load('models/turbine.glb',function(g){
+      var o=g.scene; o.rotation.y=-Math.PI/2; styleModel(o,.22);
+      var wrap=new THREE.Group(); wrap.add(o); var b=fit(wrap,T_H,'y');
+      wrap.position.set(T_X,T_BASE-b.min.y,T_Z); scene.add(wrap);
+      var bb=new THREE.Box3().setFromObject(wrap);
+      // find the tower axis from the mesh itself (vertices in a band of the tower's height)
+      wrap.updateMatrixWorld(true);
+      var v=new THREE.Vector3(), lo=T_BASE+T_H*.16, hi=T_BASE+T_H*.3, xs=[], zs=[];
+      wrap.traverse(function(m){ if(!m.isMesh) return; var pa=m.geometry.attributes.position;
+        for(var i=0;i<pa.count;i++){ v.fromBufferAttribute(pa,i).applyMatrix4(m.matrixWorld); if(v.y>lo&&v.y<hi){xs.push(v.x);zs.push(v.z);} } });
+      function med(a){ a=a.slice().sort(function(p,q){return p-q;}); return a[a.length>>1]; }
+      var cx=xs.length?med(xs):(bb.min.x+bb.max.x)/2, cz=zs.length?med(zs):T_Z, ds=[];
+      for(var j=0;j<xs.length;j++) ds.push(Math.hypot(xs[j]-cx,zs[j]-cz));
+      ds.sort(function(p,q){return p-q;}); var rad=ds.length?ds[Math.floor(ds.length*.9)]:.4;
+      var dx=0-cx, dz=17-cz, dl=Math.hypot(dx,dz); dx/=dl; dz/=dl;   // towards the camera
+      turbineInfo={x:cx, z:cz, r:Math.min(rad,1.2), dx:dx, dz:dz, base:bb.min.y, top:bb.max.y};
+      function onTower(side,off){ var r=turbineInfo.r+off; return new THREE.Vector3(cx+dx*r - dz*side, 0, cz+dz*r + dx*side); }
+      turbineInfo.onTower=onTower;
+      pile.visible=false;
+      // move the sensors onto the tower and transition piece
+      var ys=[.10,.30,.46,.62];
+      sensors.forEach(function(sn,i){ if(i<4){ var q=onTower((i%2?.25:-.25)*turbineInfo.r,.02); sn.position.set(q.x, T_BASE+T_H*ys[i], q.z); sn.userData.base=.55; sn.scale.setScalar(.55); sn.visible=true; } else sn.visible=false; });
+      A.set(turbineInfo.x, T_BASE+T_H*.74, turbineInfo.z); lg.setFromPoints([A,B]); dash.computeLineDistances();
+      M.turbine=wrap; done();
+    },undefined,done);
+    gl.load('models/robot.glb',function(g){
+      var o=g.scene; styleModel(o,.35);
+      var wrap=new THREE.Group(); wrap.add(o); fit(wrap,R_H,'y');
+      var b=new THREE.Box3().setFromObject(wrap), c=b.getCenter(new THREE.Vector3());
+      o.position.sub(c.divideScalar(wrap.scale.x)); // centre it
+      wrap.rotation.x=Math.PI/2;                    // legs into the tower, back to the viewer
+      robotPivot.add(wrap); robotPivot.visible=false;
+      M.robot=wrap; done();
+    },undefined,done);
+    gl.load('models/ship.glb',function(g){
+      var o=g.scene; styleModel(o,.3);
+      var wrap=new THREE.Group(); wrap.add(o); var b=fit(wrap,S_LEN,'z');
+      var c=b.getCenter(new THREE.Vector3());
+      wrap.position.set(-c.x,-b.min.y-.55,-c.z);
+      ship.add(wrap); ship.rotation.y=-Math.PI/2;
+      // sonar / radar ping ring on the water
+      ping=new THREE.Mesh(new THREE.RingGeometry(.96,1,48),new THREE.MeshBasicMaterial({color:0x4fd8ff,transparent:true,opacity:0,side:THREE.DoubleSide}));
+      ping.rotation.x=-Math.PI/2; scene.add(ping);
+      M.ship=wrap; done();
+    },undefined,done);
+  }
+  var scanBeamPos=new Float32Array(6), scanGeo=new THREE.BufferGeometry(); scanGeo.setAttribute('position',new THREE.BufferAttribute(scanBeamPos,3));
+  var scanBeam=new THREE.Line(scanGeo,new THREE.LineBasicMaterial({color:0xffb454,transparent:true,opacity:0})); scanBeam.frustumCulled=false; scene.add(scanBeam);
+  function animateModels(t){
+    if(M.turbine&&M.robot){
+      var c=t%24, y0=T_BASE+T_H*.2, ys=T_BASE+T_H*.43, y1=T_BASE+T_H*.6, y, scan=0, vis=1;
+      if(c<8){y=y0+(ys-y0)*(c/8);} else if(c<12){y=ys;scan=c-8;} else if(c<19){y=ys+(y1-ys)*((c-12)/7);} else {y=y1;vis=0;}
+      robotPivot.visible=!!vis;
+      var rp=turbineInfo.onTower(0,.3); robotPivot.position.set(rp.x, y+(scan?0:Math.sin(t*6)*.04), rp.z); robotPivot.rotation.y=Math.atan2(turbineInfo.dx,turbineInfo.dz);
+      var amberS=sensors[1];
+      var bo=scan>0?(.4+.5*Math.abs(Math.sin(scan*9)))*Math.min(1,scan*2,(4-scan)*2):0;
+      scanBeamPos[0]=robotPivot.position.x;scanBeamPos[1]=robotPivot.position.y+.5;scanBeamPos[2]=robotPivot.position.z+.3;
+      scanBeamPos[3]=amberS.position.x;scanBeamPos[4]=amberS.position.y;scanBeamPos[5]=amberS.position.z;
+      scanGeo.attributes.position.needsUpdate=true; scanBeam.material.opacity=bo;
+      if(scan>0) amberS.scale.setScalar((1.3+Math.abs(Math.sin(t*9))*.7)*(amberS.userData.base||1));
+    }
+    if(M.ship){
+      var u=(t%S_PERIOD)/S_PERIOD, x=28-56*u;
+      ship.position.set(x, Math.sin(t*1.3)*.12, S_Z);
+      ship.rotation.z=Math.sin(t*1.1)*.025; ship.rotation.x=Math.sin(t*.9)*.02;
+      if(ping){ var pu=(t%3)/3; ping.position.set(x,.15,S_Z); ping.scale.setScalar(1+pu*6); ping.material.opacity=.45*(1-pu); }
+    }
+  }
+
   var mxT=0,myT=0;
   if(FINE) addEventListener('mousemove',function(e){ mxT=(e.clientX/innerWidth-.5)*2; myT=(e.clientY/innerHeight-.5)*2; });
 
@@ -286,11 +382,13 @@ if(hasGsap && !RM){
     if(!visible) return;
     var t=clock.getElapsedTime();
     uni.uTime.value=t;
-    sensors.forEach(function(s,i){var k=1+Math.sin(t*2+s.userData.ph)*.35;s.scale.setScalar(k);});
+    sensors.forEach(function(s,i){var k=(1+Math.sin(t*2+s.userData.ph)*.35)*(s.userData.base||1);s.scale.setScalar(k);});
+    animateModels(t);
     packets.forEach(function(pk){var u=(t*.22+pk.userData.off)%1;pk.position.lerpVectors(A,B,u);pk.material.opacity=.95*(1-Math.abs(u-.5)*1.4);});
-    cam.position.x+=((mxT*1.4)-cam.position.x)*.03;
+    var asp=cam.aspect, camX=asp<1?(1-asp)*10:0;   // portrait screens: pan right so the turbine stays in view
+    cam.position.x+=((camX+mxT*1.4)-cam.position.x)*.03;
     cam.position.y+=((6.2 - myT*.8)-cam.position.y)*.03;
-    cam.lookAt(1.5,2.2,0);
+    cam.lookAt(1.5+camX,2.2,0);
     renderer.render(scene,cam);
   }
   loop();
