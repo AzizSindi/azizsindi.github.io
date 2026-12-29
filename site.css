@@ -190,6 +190,7 @@ section{position:relative;z-index:1;padding:clamp(90px,12vh,150px) 0}
 .tl .yr{font-family:var(--mono);font-size:11px;letter-spacing:.2em;color:var(--amber);text-transform:uppercase}
 .tl h3{font-size:clamp(20px,2.4vw,28px);margin:8px 0 8px;text-transform:none;letter-spacing:0}
 .tl p{color:var(--fog);font-size:15px;max-width:70ch}
+.tl p a{color:var(--signal);border-bottom:1px solid currentColor}
 .domains{display:flex;flex-wrap:wrap;gap:10px;margin:40px 0 48px}
 .domains span{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--fog);border:1px solid var(--line2);padding:10px 15px;transition:color .3s,border-color .3s,background .3s}
 .domains span:hover{color:var(--signal);border-color:var(--signal);background:var(--signal-dim)}
